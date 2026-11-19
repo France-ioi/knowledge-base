@@ -1,0 +1,180 @@
+---
+title: Shipping a change
+parent: Infra & Ops
+nav_order: 30
+permalink: /infra/shipping/
+---
+
+# Shipping a change
+
+How a change reaches production. There is one path for the three apps, and a separate one for the infrastructure in AlgoreaOps.
+
+Merging is not production. For the frontend, the backend and the serverless app, production changes when an operator **releases** a deployed version in [AlgOps](https://static5.algorea.org/opsfrontend). There is no shorter path for an urgent fix: a hotfix is a patch version that goes through the same steps.
+
+## The path of an app change
+
+```mermaid
+flowchart LR
+  PullRequest[Pull request] -->|"CI green, review"| Merge[Merge to master]
+  Merge -->|release skill| Version[Version tag]
+  Version -->|"tag CI, status ready"| Deploy[Deploy in AlgOps]
+  ConfigBranch[Config branch tip] --> Deploy
+  Deploy -->|"new Lambda version, no traffic"| Release[Release in AlgOps]
+  Release --> Live[Instance serves the version]
+  Version -.->|"backend only, when the version adds migrations"| Migration[Migration in AlgOps]
+```
+
+| Step | Where | Result |
+|:-----|:------|:-------|
+| Develop and merge | App repository | The change is on `master` |
+| Cut a version | App repository | A tag `vX.Y.Z`; AlgOps lists the version as `ready` |
+| Deploy | AlgOps | The version exists for one instance. Traffic is unchanged. |
+| Release | AlgOps | The instance serves the version |
+| Migrate (backend only, when the version adds migrations) | AlgOps | The instance's database schema is updated. Runs before or after the release, depending on the migration. |
+
+Three names come from the tools and do not follow the vocabulary of this manual. The `release` skill and a GitHub release both produce a **version**, not a release. A **Lambda version** is the numbered copy of a function that AWS keeps for each deploy. A **full version** identifies one deployment: the app version plus the config and script commits.
+
+## Develop and merge
+
+Work on a feature branch, open a pull request into `master`, get CI green and a review, merge. Never commit to `master` directly. Each repository's `AGENTS.md` lists the checks to run locally before pushing.
+
+What CI does on a branch and after a merge:
+
+| Repository | CI | Deployed automatically |
+|:-----------|:---|:-----------------------|
+| AlgoreaFrontend | CircleCI: lint, unit tests, end-to-end tests, build | A preview. Every branch is published at `dev.algorea.org/branch/<branch>/`, and `master` at `dev.algorea.org`. No instance changes. |
+| AlgoreaBackend | CircleCI: tests, lint, vulnerability check, and a migration test on a large dataset when the branch adds a migration | Nothing |
+| AlgoreaServerless | CircleCI: unit tests, end-to-end tests, lint | Nothing |
+
+AlgoreaBackend also has two older GitHub Actions workflows, "Deployment" and "Apply DB migrations". They start on every push to `master` and then wait for an approval that is never given. They are not part of the path. Leave them waiting.
+
+## Cut a version
+
+Each app repository has a `release` skill for coding agents, in `.agents/skills/release/SKILL.md`. Ask the agent to release. The skill:
+
+1. checks that the local `master` is clean and in sync with the remote;
+2. reads the changes merged since the last tag and writes the changelog entry;
+3. proposes a patch, minor or major version and waits for confirmation;
+4. commits the changelog, creates the tag `vX.Y.Z` and pushes both;
+5. creates the GitHub release, for the frontend and the serverless app.
+
+The skill file is the procedure. Follow it by hand if no agent is available.
+
+Pushing the tag starts the tag CI, which makes the version deployable:
+
+| App | Tag CI | Deployable when |
+|:----|:-------|:----------------|
+| Frontend | Builds every language, uploads the files to the CDN under `/frontend/releases/v<version>/`, uploads source maps to Sentry | The upload has finished |
+| Backend | Builds the binaries, publishes the GitHub release with them, publishes the API and database documentation | The GitHub release has the binaries |
+| Serverless | Nothing to build. The deploy takes the source of the tag. | At once |
+
+The tag CI reports to AlgOps. A version shows as `building`, then `ready`. Deploy only a `ready` version: before that, the files the deploy downloads do not exist yet.
+
+## Deploy
+
+In AlgOps, the grid has one row per instance and one column per app.
+
+1. Find the cell of the instance and the app.
+2. Use the quick button `deploy vX.Y.Z` to deploy the latest ready version, or open **Deploy** and pick a version.
+3. Wait for the new deployment to appear in the cell with the status `deployed`.
+
+What happens behind the button: AlgOps starts a pipeline of the AlgoreaOps repository on CircleCI. The pipeline checks out the tip of the config branch `<app>_<instance>`, fetches the version, and runs the Serverless Framework for the stage named after the instance. That publishes a new Lambda version and records it. The pipeline reports `deploying`, then `deployed` or `error`, back to AlgOps.
+
+A deploy does not move the `released` alias, so the instance keeps serving the previous version. Two things do change at deploy time, because they are not versioned with the function:
+
+- for the frontend, the custom assets of the instance. See [Configuration]({{ site.baseurl }}{% link algorea/infra/configuration.md %}#what-a-frontend-deploy-changes-and-when);
+- for the serverless app and the backend, the CloudFormation stack around the function: IAM permissions and, for the serverless app, DynamoDB tables. A version that adds a table or a permission creates it at deploy.
+
+Several deployments can exist side by side in a cell. One of them is released.
+
+A deploy needs the `operator` group. It does not need the danger switch.
+
+## Release
+
+1. In AlgOps, unlock the **Danger switch** at the top of the page. It locks itself again after five minutes.
+2. In the cell, press the release button of the deployment (`R`, or **Release** in the opened deployment).
+3. The deployment gets a check mark as the running version, and the one released before goes back to `deployed`.
+4. Check the instance: load the site, and for the backend request `https://<host>/api/status`.
+
+A release points the `released` alias of the function at the Lambda version of that deployment. For the backend, one release moves both the server and the worker. The switch is immediate for new requests. The frontend shell is cached for 60 seconds, so browsers follow within about a minute.
+
+Each app and each instance is released separately. Releasing the backend for `fioi-prod` changes nothing for `tez-prod`.
+
+The `dev` instance and the prod instances are released the same way. Nothing requires a version to be released on `dev` before a prod instance. Releasing on `dev` first is a way to check a change, and it is the operator's decision.
+
+When a frontend version needs a newer backend, its changelog entry says so. Release the backend first.
+
+### Rolling back {#rolling-back}
+
+Release the previous deployment again, with the danger switch unlocked. It stays in the cell with the status `deployed` until someone deletes it. If it was deleted, deploy that version again and release it.
+
+A rollback moves the function back. It does not undo a migration, and it does not restore custom assets of the frontend that a deploy replaced.
+
+**Clean outdated versions** deletes the deployments that are not released, older than three days, and have at least two newer ones for the same instance and app. Keep the last known good deployment until the new release has proved itself.
+
+## Migrate
+
+A migration is a change of the database schema, shipped as files under `db/migrations/` in AlgoreaBackend. It is a separate action. Releasing a backend version does not migrate the database, and migrating does not release anything. A migration needs a `ready` version. It does not need that version to be deployed.
+
+1. In AlgOps, open **DB migrations** in the backend cell of the instance.
+2. Choose the backend version whose migrations must be applied.
+3. Unlock the danger switch and press **Run db-migrate**.
+4. Follow the job through the link **View running migration**.
+
+The job runs on CircleCI. It downloads the backend binary and the migration files of that version, reads the admin credentials from `/alg/<instance>/Database`, and applies every migration not yet applied. **Run db-migrate-undo** reverts the last applied migration, one per run.
+
+There is no rule on whether to migrate before or after the release. It depends on the migration: a new column that the old code ignores can be applied before the release, a removed column only after. Whatever the order, run the two close together, so that the code and the schema disagree for as short a time as possible. To know whether a version adds migrations, compare `db/migrations/` between the released tag and the new one. When an instance is several versions behind, that covers every version in between. Read the pull requests of those migrations before releasing.
+
+How migrations are written is in [Database Migrations]({{ site.baseurl }}{% link algorea/backend/migrations.md %}).
+
+## A config-only change
+
+Commit to the config branch, then deploy and release the version that is already released. See [Configuration]({{ site.baseurl }}{% link algorea/infra/configuration.md %}#making-a-config-change-live).
+
+## Changing AlgoreaOps {#changing-algoreaops}
+
+AlgoreaOps holds three different things, and each ships differently.
+
+**The working branch is `v3`.** GitHub shows `master` as the default branch, but `master` has no pipeline and is not deployed. Base every change on `v3`. A change counts once it is on `v3`.
+
+| What changes | Path in the repository | How it ships |
+|:-------------|:-----------------------|:-------------|
+| Infrastructure | `terraform/` | Merge to `v3`, then `terraform apply` by hand |
+| Deploy scripts and Lambda packaging | `scripts/`, `src/backend-sls/`, `src/frontend-sls/` | Merge to `v3`. Used by the next deploy of an app, which then gets a new full version. |
+| The AlgOps dashboard | `src/AlgOpsBackend/`, `src/AlgOpsFrontend/` | Merge to `v3`. Deployed to production by the push. |
+
+### What a push to `v3` does
+
+Every push to `v3` starts a CircleCI workflow that deploys the AlgOps dashboard, backend and frontend, to production. There is no deploy and release step for AlgOps itself.
+
+The same workflow still starts two jobs named `forum-deploy` and `search-deploy`. They belong to the two [legacy services]({{ site.baseurl }}{% link algorea/infra/runtime.md %}#legacy-pieces) and do nothing when those are unchanged. They are not a way to change the platform.
+
+A push to `v3` does not apply Terraform and does not deploy or release any app.
+
+### Applying Terraform {#applying-terraform}
+
+Terraform is applied from a laptop, per environment. The setup (AWS profile, `terraform init`) is in `terraform/README.md`.
+
+```bash
+cd terraform/environments/dev    # or prod
+terraform plan
+terraform apply
+```
+
+Read the plan before applying. It must contain the intended change and nothing else. A plan that shows unrelated changes means someone changed the account by hand or applied from an unmerged branch. Stop and find out which.
+
+The prod configuration is shared by every prod instance: one load balancer, one event bus. An apply in `terraform/environments/prod` can affect all of them, even when the edit names a single instance.
+
+Changes that follow an existing pattern, all in `terraform/environments/<environment>/main.tf`:
+
+| Change | Edit |
+|:-------|:-----|
+| Put an instance in maintenance | Set `maintenance.enabled = true` in the instance's block of the `alb` module. Set it back to `false` to end the maintenance. An instance without a `maintenance` block needs one first, copied from an instance that has it. |
+| Add a host name to an instance | Add it to `hosts` of the instance, and to the redirect blocks. The certificate must exist and be listed in `additional_certificate_arns`. |
+| Forward one more backend event type to the serverless app | Add it to `detail_type` of the `backend-events-for-sls-<instance>` rule |
+
+In `main.tf` the instances are keyed by their short name: `fioi`, `tez`, `pbl`, `thy`.
+
+The maintenance rule answers every web request on the host named in `maintenance.host` with a fixed page. It stops nothing else: the backend worker, the nightly job, the event rules and open WebSocket connections keep running.
+
+Adding a whole instance is a larger job with manual steps. It is outside this manual. The older page [Creating a new instance]({{ site.baseurl }}{% link algorea/ops/new_instance.md %}) describes it and may be out of date: where it disagrees with the Terraform in AlgoreaOps, the Terraform is right.

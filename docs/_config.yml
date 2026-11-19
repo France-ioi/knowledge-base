@@ -9,7 +9,7 @@ permalink: pretty
 
 # Mermaid diagrams (jsDelivr). Used e.g. by algorea/exports/group-results-export.md
 mermaid:
-  version: "10.9.0"
+  version: "11.17.2"
 
 gh_edit_link: true
 gh_edit_link_text: "Edit this page on GitHub."

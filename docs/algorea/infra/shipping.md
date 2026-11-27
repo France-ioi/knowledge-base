@@ -48,6 +48,26 @@ What CI does on a branch and after a merge:
 
 AlgoreaBackend also has two older GitHub Actions workflows, "Deployment" and "Apply DB migrations". They start on every push to `master` and then wait for an approval that is never given. They are not part of the path. Leave them waiting.
 
+## Frontend translations {#frontend-translations}
+
+The English text of the frontend is in the AlgoreaFrontend repository. Translations are in the [Crowdin project](https://crowdin.com/project/algorea) linked from that repository's [Internationalization](https://github.com/France-ioi/AlgoreaFrontend#internationalization) section. The translation files are not in git. CircleCI downloads them in the jobs `push-translation-source` and `fetch-translations`, which run on `master` and on a version tag.
+
+On `master`, that download is followed by a build in `en`, `fr`, `de`, `it`, and `nl`, and that build is the preview at `dev.algorea.org`. The root of the preview redirects to `en/`. The other languages are `/fr/`, `/de/`, `/it/`, and `/nl/` on the same host. A feature branch is built in English only and does not call Crowdin, so a branch preview cannot show a translation.
+
+A version tag runs the same download and builds the same five languages, then uploads them under `/frontend/releases/v<version>/`. Deploy and release use those files. They do not call Crowdin. A translation edited in Crowdin reaches an instance only inside a later version: cut it with the release skill, wait until it is `ready`, then deploy and release as usual. The skill does not tag when `master` has no commit since the last tag, so a translation-only fix needs a commit on `master` first.
+
+An operator does not run Crowdin. New English copy is part of the frontend change. The README section above is the developer note.
+
+A string that is still untranslated does not fail the build. It ships untranslated, so that language shows the English sentence. Before cutting a version, translate the new strings in Crowdin, and have a person review them when that is possible.
+
+If the Crowdin jobs fail, the master preview is not updated and the tag is not uploaded, so the version does not become `ready`. A branch preview still publishes. An instance that is already released keeps the text of the version it is serving.
+
+Which of the five languages an instance serves is `languages` in its frontend `build-config.yaml`, as [Configuration]({{ site.baseurl }}{% link algorea/infra/configuration.md %}) describes. A URL language outside that list is the 404 "No content for language" in [Diagnosis]({{ site.baseurl }}{% link algorea/infra/diagnosis.md %}#http-5xx).
+
+The Crowdin token is in the CircleCI context `crowdin`. It is not in the repository and not in this manual.
+
+Activity titles and descriptions are not these strings. They are content stored by the backend.
+
 ## Cut a version
 
 Each app repository has a `release` skill for coding agents, in `.agents/skills/release/SKILL.md`. Ask the agent to release. The skill:

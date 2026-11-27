@@ -42,7 +42,7 @@ The repository README explains how to check out every branch side by side as git
 | `custom-style.css` (optional) | CSS injected in the shell, typically to override colour tokens |
 | Other files under `src/assets/` (optional) | Custom assets of the instance: favicon, logo, web manifest |
 
-The languages listed in `build-config.yaml` must be among those the frontend is built in (`en`, `fr`, `de`, `it`, `nl`). The keys of `config.js` are defined by the frontend. Its architecture map in AlgoreaFrontend describes them.
+The languages listed in `build-config.yaml` must be among those the frontend is built in (`en`, `fr`, `de`, `it`, `nl`). The strings for those languages are compiled into the frontend version. See [Frontend translations]({{ site.baseurl }}{% link algorea/infra/shipping.md %}#frontend-translations). The keys of `config.js` are defined by the frontend. Its architecture map in AlgoreaFrontend describes them.
 
 ### Backend branch
 

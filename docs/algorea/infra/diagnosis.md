@@ -75,6 +75,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://<host>/api/status
 | The maintenance page | `maintenance.enabled` is `true` for the instance | Set it to `false` and apply. See [Applying Terraform]({{ site.baseurl }}{% link algorea/infra/shipping.md %}#applying-terraform). |
 | 404 "No content for language" | The language in the path is not in `languages` of the frontend `build-config.yaml` | Fix the config branch, deploy, release |
 
+A page that loads and still shows an English sentence is a string from that version, not this 404. See [Frontend translations]({{ site.baseurl }}{% link algorea/infra/shipping.md %}#frontend-translations).
+
 For a 502 or 503 on every path, check the alias and the target group of each app:
 
 ```bash

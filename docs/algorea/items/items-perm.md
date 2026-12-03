@@ -174,10 +174,11 @@ Note that a group manager which can change group permissions (`can_grant_group_a
 
 | "can_watch" perm granted | Constraint on "giver"         | Constraint on "receiver" | Propagation condition     |
 |:-------------------------|:------------------------------|:-------------------------|:---------------------|
-| result                   | can_watch = answer_with_grant | can_view ≥ content       | Only if watch_propagation |
+| result                   | can_watch = answer_with_grant | can_view ≥ info          | Only if watch_propagation |
 | answer                   | can_watch = answer_with_grant | can_view ≥ content       | Only if watch_propagation |
 | answer_with_grant        | is_owner                      | can_view ≥ content       | Never propagates |
 
+`result` is scores and submission metadata, so seeing the item is enough; `answer` still exposes other people's submissions and still requires content.
 
 | "can_edit" perm granted  | Constraint on "giver"     | Constraint on "receiver" | Propagation condition     |
 |:-------------------------|:--------------------------|:-------------------------|:---------------------|

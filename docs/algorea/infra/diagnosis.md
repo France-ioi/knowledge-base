@@ -39,6 +39,20 @@ aws lambda get-alias --function-name alg-backend-<instance>-server --name releas
 aws lambda get-function-configuration --function-name alg-backend-<instance>-server --qualifier released --query Description
 ```
 
+## Use an agent to inspect backend logs
+
+If the problem looks backend-related, use an agent with a strong reasoning model and AWS read access. Ask it to inspect CloudWatch Logs using the profile for the instance's account. Lambda sends logs there as it runs; very recent entries may take time to appear. The log groups are large, so start with one function and a short time window.
+
+Give the agent this knowledge base and the relevant code repositories as references. Start with the [repository list]({{ site.baseurl }}{% link algorea/infra/infra.md %}#repositories). If the agent traces an error into the code, have it check the version that was running when the error occurred.
+
+- **Where:** the instance name or host. Use `/aws/lambda/alg-backend-<instance>-server` for API requests or `/aws/lambda/alg-backend-<instance>-worker` for background jobs.
+- **What:** the failing action or endpoint, actual error or status code, and request ID if available.
+- **When:** the date and time with a time zone. Start a few minutes on either side of the failure and widen the window only if needed.
+
+Example request:
+
+> In `fioi-prod`, `/api/status` returned HTTP 503 on 2026-12-08 at 17:42 UTC. Check `/aws/lambda/alg-backend-fioi-prod-server` from 17:40 to 17:45 UTC. Report the matching errors with timestamps and request IDs where available, and distinguish what the logs show from likely causes.
+
 ## Symptoms
 
 | Symptom | Component | Jump to |

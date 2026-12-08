@@ -115,6 +115,14 @@ A released frontend change reaches a browser that reloads within about a minute.
 
 Objects under `temp-files/signed-url-access/` are export files. CloudFront refuses that path. They are reachable only through a signed S3 URL and expire by a lifecycle rule. The feature is described in [Group Results Export]({{ site.baseurl }}{% link algorea/exports/group-results-export.md %}).
 
+### Production database: Aurora MySQL Serverless
+
+The production backend uses Aurora MySQL Serverless. It is still a MySQL-compatible database; *Serverless* describes how Aurora scales compute. Each serverless DB instance adjusts its CPU and memory as load changes, within the cluster's configured range of Aurora Capacity Units (ACUs). See [Aurora Serverless capacity settings](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-administration.html).
+
+**A reader replica is for availability and read capacity.** It can serve read-only queries, and Aurora can promote it to writer if the current writer fails. A reader in another Availability Zone also helps if the writer's zone fails. The instances share the same cluster storage, so a deletion on the writer is reflected on the reader. A reader is not a backup. See [High availability for Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html).
+
+**Point-in-time restore is for recovering earlier data.** Aurora's continuous backups let you restore the cluster to a chosen timestamp, such as just before an accidental delete. In the RDS console, check the cluster's earliest and latest restorable times to see what's available. The restore creates a **new cluster** at that point in time; it does not rewind the live cluster or switch any application over. You can inspect the restored data and recover what you need without immediately redirecting production. See [Aurora backups and restores](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Managing.Backups.html).
+
 ## Events
 
 The backend does not call the serverless app, and the serverless app does not call the backend worker. They exchange events.
@@ -155,11 +163,8 @@ The URL is a Terraform output. It appears in two config files that must agree wi
 
 AlgOps does not build or deploy anything itself. It starts a CircleCI pipeline of the AlgoreaOps repository, records what the pipeline reports, and moves the `released` alias. Its use is described in [Shipping a change]({{ site.baseurl }}{% link algorea/infra/shipping.md %}).
 
-## Legacy pieces
+## Legacy search {#legacy-pieces}
 
-Two older services are named here so that nobody mistakes their remains for a part to maintain.
+The browser calls the search Lambda directly through `searchApiUrl` in the frontend `config.js`. It still answers search requests and is due to be replaced by the serverless app.
 
-- **Forum**: a separate forum service. It is retired: the serverless app replaced it. Only its deploy job remains in AlgoreaOps.
-- **Search**: a Lambda reached directly from the browser through `searchApiUrl` in the frontend `config.js`. It still answers search requests and is due to be replaced by the serverless app.
-
-Neither has a change path in this manual.
+This manual does not cover changes to it.

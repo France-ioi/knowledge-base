@@ -9,42 +9,40 @@ permalink: /infra/shipping/
 
 How a change reaches production. There is one path for the three apps, and a separate one for the infrastructure in AlgoreaOps.
 
-Merging is not production. For the frontend, the backend and the serverless app, production changes when an operator **releases** a deployed version in [AlgOps](https://static5.algorea.org/opsfrontend). There is no shorter path for an urgent fix: a hotfix is a patch version that goes through the same steps.
+Merging is not production. For the frontend, the backend and the serverless app, a new Lambda version starts serving traffic when an operator **releases** a deployment in [AlgOps](https://static5.algorea.org/opsfrontend). A hotfix is a patch version that goes through the same steps.
 
 ## The path of an app change
 
 ```mermaid
-flowchart LR
-  PullRequest[Pull request] -->|"CI green, review"| Merge[Merge to master]
-  Merge -->|release skill| Version[Version tag]
-  Version -->|"tag CI, status ready"| Deploy[Deploy in AlgOps]
-  ConfigBranch[Config branch tip] --> Deploy
-  Deploy -->|"new Lambda version, no traffic"| Release[Release in AlgOps]
-  Release --> Live[Instance serves the version]
-  Version -.->|"backend only, when the version adds migrations"| Migration[Migration in AlgOps]
+flowchart TD
+  Request["1. Receive a change request"] --> Develop["2. Analyze and develop on a feature branch"]
+  Develop --> PullRequest["3. Open a PR and run CI"]
+  PullRequest -->|"Fix issues and rerun checks"| PullRequest
+  PullRequest -->|"Checks pass"| Merge["4. Review and merge to master"]
+  Merge --> Version["5. Start the release skill and push a tag"]
+  Version --> Build["6. Tag CI prepares the version and notifies AlgOps"]
+  Build -->|"Ready"| Deploy["7. Deploy the app version for one instance"]
+  Deploy -->|"New Lambda version; alias unchanged"| Release["8. Release the deployment in AlgOps"]
+  Release --> Live["The instance serves the new version"]
 ```
 
-| Step | Where | Result |
-|:-----|:------|:-------|
-| Develop and merge | App repository | The change is on `master` |
-| Cut a version | App repository | A tag `vX.Y.Z`; AlgOps lists the version as `ready` |
-| Deploy | AlgOps | The version exists for one instance. Traffic is unchanged. |
-| Release | AlgOps | The instance serves the version |
-| Migrate (backend only, when the version adds migrations) | AlgOps | The instance's database schema is updated. Runs before or after the release, depending on the migration. |
+Tag CI prepares the app version independently of any instance. Deploy combines it with instance settings; release selects the resulting deployment. If a backend version adds migrations, [run them separately](#migrate), before or after the release as appropriate.
 
 Three names come from the tools and do not follow the vocabulary of this manual. The `release` skill and a GitHub release both produce a **version**, not a release. A **Lambda version** is the numbered copy of a function that AWS keeps for each deploy. A **full version** identifies one deployment: the app version plus the config and script commits.
 
 ## Develop and merge
 
-Work on a feature branch, open a pull request into `master`, get CI green and a review, merge. Never commit to `master` directly. Each repository's `AGENTS.md` lists the checks to run locally before pushing.
+Analyze the request and develop the change on a feature branch; the development work itself is out of scope here. Open a pull request into `master`. Fix any issues from CI or review and push updates so the checks rerun. Merge once the checks pass and the PR is approved. Never commit feature changes directly to `master`. Each repository's `AGENTS.md` lists the checks to run locally before pushing.
 
 What CI does on a branch and after a merge:
 
 | Repository | CI | Deployed automatically |
 |:-----------|:---|:-----------------------|
-| AlgoreaFrontend | CircleCI: lint, unit tests, end-to-end tests, build | A preview. Every branch is published at `dev.algorea.org/branch/<branch>/`, and `master` at `dev.algorea.org`. No instance changes. |
-| AlgoreaBackend | CircleCI: tests, lint, vulnerability check, and a migration test on a large dataset when the branch adds a migration | Nothing |
+| AlgoreaFrontend | CircleCI: lint, unit tests, coverage reporting, Playwright end-to-end tests, build | A preview. Every branch is published at `dev.algorea.org/branch/<branch>/`, and `master` at `dev.algorea.org`. No instance changes. |
+| AlgoreaBackend | CircleCI: tests including database integration, coverage reporting to Codecov, lint, vulnerability check, and a migration test on a large dataset when the branch adds a migration | Nothing |
 | AlgoreaServerless | CircleCI: unit tests, end-to-end tests, lint | Nothing |
+
+For the backend, changed functions and branches must reach **100% coverage**. This is not a repository-wide target. See the [backend testing guide](https://github.com/France-ioi/AlgoreaBackend/blob/master/docs/architecture/testing.md#coverage-required-after-code-changes).
 
 AlgoreaBackend also has two older GitHub Actions workflows, "Deployment" and "Apply DB migrations". They start on every push to `master` and then wait for an approval that is never given. They are not part of the path. Leave them waiting.
 
@@ -70,25 +68,27 @@ Activity titles and descriptions are not these strings. They are content stored 
 
 ## Cut a version
 
-Each app repository has a `release` skill for coding agents, in `.agents/skills/release/SKILL.md`. Ask the agent to release. The skill:
+Each app repository has a `release` skill for coding agents, in `.agents/skills/release/SKILL.md`. A person starts it when the merged changes are ready to version. The skill:
 
 1. checks that the local `master` is clean and in sync with the remote;
-2. reads the changes merged since the last tag and writes the changelog entry;
-3. proposes a patch, minor or major version and waits for confirmation;
-4. commits the changelog, creates the tag `vX.Y.Z` and pushes both;
-5. creates the GitHub release, for the frontend and the serverless app.
+2. reads the changes merged since the last tag and selects a version bump (typically patch for fixes or minor for new behavior);
+3. prepares the changelog entry for that version; follow the app's skill for any confirmation or breaking-change decision;
+4. commits the changelog, creates the tag `vX.Y.Z`, and pushes the commit and tag;
+5. creates the GitHub release for the frontend and the serverless app. For the backend, tag CI creates it when the binaries are ready.
 
 The skill file is the procedure. Follow it by hand if no agent is available.
 
-Pushing the tag starts the tag CI, which makes the version deployable:
+### Tag CI prepares the version
+
+Pushing the tag automatically starts tag CI. It prepares the app version without reading any instance's configuration:
 
 | App | Tag CI | Deployable when |
 |:----|:-------|:----------------|
-| Frontend | Builds every language, uploads the files to the CDN under `/frontend/releases/v<version>/`, uploads source maps to Sentry | The upload has finished |
+| Frontend | Builds every language, uploads the files to S3 under `/frontend/releases/v<version>/` for CloudFront to serve, uploads source maps to Sentry | The upload has finished |
 | Backend | Builds the binaries, publishes the GitHub release with them, publishes the API and database documentation | The GitHub release has the binaries |
 | Serverless | Nothing to build. The deploy takes the source of the tag. | At once |
 
-The tag CI reports to AlgOps. A version shows as `building`, then `ready`. Deploy only a `ready` version: before that, the files the deploy downloads do not exist yet.
+Tag CI reports the version status to the AlgOps backend. Wait for `ready` before deploying. For the frontend and backend, `building` means the deploy artifacts are not ready yet.
 
 ## Deploy
 
@@ -98,7 +98,13 @@ In AlgOps, the grid has one row per instance and one column per app.
 2. Use the quick button `deploy vX.Y.Z` to deploy the latest ready version, or open **Deploy** and pick a version.
 3. Wait for the new deployment to appear in the cell with the status `deployed`.
 
-What happens behind the button: AlgOps starts a pipeline of the AlgoreaOps repository on CircleCI. The pipeline checks out the tip of the config branch `<app>_<instance>`, fetches the version, and runs the Serverless Framework for the stage named after the instance. That publishes a new Lambda version and records it. The pipeline reports `deploying`, then `deployed` or `error`, back to AlgOps.
+AlgOps starts an AlgoreaOps pipeline on CircleCI. The pipeline checks out the tip of `<app>_<instance>` in AlgoreaConfigs and fetches the selected app version. It prepares the Lambda package for that instance:
+
+- **Frontend:** downloads the selected version's `index.html` for each configured language and inlines the instance's `config.js` into those HTML shells. The compiled assets stay in S3.
+- **Backend:** downloads the binary from the GitHub release and builds the Lambda archives for the server and worker. The pipeline sets the Lambda environment from the backend config branch and values from AWS Parameter Store; those values are not stored in the archives.
+- **Serverless:** packages the tagged source with the instance settings.
+
+The pipeline uses the Serverless Framework to publish the Lambda version for that instance and reports `deploying`, then `deployed` or `error`, back to AlgOps. If the same full version is already deployed, it reuses that deployment.
 
 A deploy does not move the `released` alias, so the instance keeps serving the previous version. Two things do change at deploy time, because they are not versioned with the function:
 
@@ -112,7 +118,7 @@ A deploy needs the `operator` group. It does not need the danger switch.
 ## Release
 
 1. In AlgOps, unlock the **Danger switch** at the top of the page. It locks itself again after five minutes.
-2. In the cell, press the release button of the deployment (`R`, or **Release** in the opened deployment).
+2. In the cell, find the deployment by its full version: the app version without the leading `v`, then the short config and deploy-script commit hashes, for example `2.94.2-3fa91c2-5b2539a`. Press its release button (`R`, or **Release** in the opened deployment).
 3. The deployment gets a check mark as the running version, and the one released before goes back to `deployed`.
 4. Check the instance: load the site, and for the backend request `https://<host>/api/status`.
 
@@ -167,7 +173,7 @@ AlgoreaOps holds three different things, and each ships differently.
 
 Every push to `v3` starts a CircleCI workflow that deploys the AlgOps dashboard, backend and frontend, to production. There is no deploy and release step for AlgOps itself.
 
-The same workflow still starts two jobs named `forum-deploy` and `search-deploy`. They belong to the two [legacy services]({{ site.baseurl }}{% link algorea/infra/runtime.md %}#legacy-pieces) and do nothing when those are unchanged. They are not a way to change the platform.
+The same workflow still starts `search-deploy` for [legacy search]({{ site.baseurl }}{% link algorea/infra/runtime.md %}#legacy-pieces). The job does nothing when that service is unchanged.
 
 A push to `v3` does not apply Terraform and does not deploy or release any app.
 

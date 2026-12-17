@@ -208,7 +208,7 @@ Serverless mints the ZIP filename, embeds it in the presigned PUT, and sends tha
 groups_progress_with_answers_for_group-{groupId}-and_child_items_of-{itemIds joined by -}.zip
 ```
 
-A first-attempt export (`attempt_view: first`) inserts `-first_attempt` before `.zip`. `best` and an omitted `attempt_view` use the name above. After both sides are deployed, the backend builds this name only for the synchronous `group-progress-with-answers-zip` endpoint.
+A first-attempt export (`attempt_view: first`) inserts `-first_attempt` before `.zip`. `best` and an omitted `attempt_view` use the name above. The synchronous `group-progress-with-answers-zip` endpoint still sends the name it builds. On the async path that name is used only when the event has no `filename`.
 
 `itemIds` use **token claim order** (not re-sorted). The worker must send the **same** headers the presign signed:
 

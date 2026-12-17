@@ -37,7 +37,7 @@ sequenceDiagram
     BE-->>FE: 201 { group_results_token, expires_in }
     FE->>SLS: POST /sls/group-results-exports (Bearer group_results_token)
     SLS->>SLS: verify token, mint export_id, presign PUT URL
-    SLS->>EB: PutEvents group_results_export_requested {export_id, token, upload_url}
+    SLS->>EB: PutEvents group_results_export_requested {export_id, token, upload_url, filename}
     SLS-->>FE: 202 { export_id }
     FE->>FE: toast "export requested, you will be notified"
     EB->>WK: rule → invoke worker (full event)
@@ -105,10 +105,12 @@ Prefix `/sls`, routes under `/group-results-exports`. These routes are **not** i
 - Body (must match the token or 403):
 
   ```json
-  { "group_id": "456", "parent_item_ids": ["210", "220"] }
+  { "group_id": "456", "parent_item_ids": ["210", "220"], "attempt_view": "first" }
   ```
 
   The body is redundant with the token on purpose (mirrors the former endpoint inputs and makes intent explicit). Matching is **set equality** on `group_id` and `parent_item_ids` vs token claims: order may differ; duplicates do not expand the set (`["210","210"]` ≠ `["210","220"]`). The worker still uses token `item_ids` only.
+
+  `attempt_view` is optional and is not a token claim, so it does not change what the caller may read. `best` (the default when the field is omitted) exports the best result across attempts and every submission. `first` exports only the first-attempt results and their submissions. Any other value is `400`.
 
 - Response `202`:
 
@@ -148,11 +150,13 @@ Bus: `algorea`. Envelope: existing (`version`, `type`, `source_app`, `instance`,
     "export_id": "8d3f0b7e-…",
     "token": "<group_results_token>",
     "upload_url": "https://…presigned PUT…",
-    "upload_expires_at": 1758132000000
+    "upload_expires_at": 1758132000000,
+    "filename": "groups_progress_with_answers_for_group-456-and_child_items_of-210-first_attempt.zip",
+    "attempt_view": "first"
   }
   ```
 
-  The worker takes `user_id`, `group_id`, `item_ids` from the verified token only.
+  The worker takes `user_id`, `group_id`, `item_ids` from the verified token only. `filename` is the name signed into the presigned PUT (see [Presigned PUT and filename](#presigned-put-and-filename)). `attempt_view` is copied from the request body and omitted when the body omits it; absent means the best-across-attempts export. Deploy serverless before the backend: an unknown `filename` is ignored by an older worker, and a missing `filename` is the fallback the new worker still accepts.
 
 #### `group_results_export_completed`
 
@@ -171,7 +175,7 @@ Bus: `algorea`. Envelope: existing (`version`, `type`, `source_app`, `instance`,
   "group_id": "456",
   "group_name": "Classe 3B",
   "items": [{ "id": "210", "title": "Chapitre 1" }],
-  "filename": "groups_progress_with_answers_for_group-456-and_child_items_of-210.zip",
+  "filename": "groups_progress_with_answers_for_group-456-and_child_items_of-210-first_attempt.zip",
   "size_bytes": 12345678,
   "error": null
 }
@@ -198,11 +202,13 @@ Serverless uses token claims as the authoritative `user_id` / `group_id` / `item
 
 ### Presigned PUT and filename
 
-Serverless mints the ZIP filename with the backend naming pattern and embeds it in the presigned PUT:
+Serverless mints the ZIP filename, embeds it in the presigned PUT, and sends that same string as `filename` on `group_results_export_requested`. The worker uses `payload.filename` for the PUT `Content-Disposition` and copies it onto `group_results_export_completed`. It does not rebuild the name. Events published before `filename` existed omit the field; the worker then uses the name it builds locally, which is what those presigns signed.
 
 ```text
 groups_progress_with_answers_for_group-{groupId}-and_child_items_of-{itemIds joined by -}.zip
 ```
+
+A first-attempt export (`attempt_view: first`) inserts `-first_attempt` before `.zip`. `best` and an omitted `attempt_view` use the name above. After both sides are deployed, the backend builds this name only for the synchronous `group-progress-with-answers-zip` endpoint.
 
 `itemIds` use **token claim order** (not re-sorted). The worker must send the **same** headers the presign signed:
 

@@ -183,7 +183,7 @@ Three symptoms share this chain, each through its own rule:
 | Symptom | Event | Rule |
 |:--------|:------|:-----|
 | Scores or permissions not updated | `propagation_requested` | `backend-propagation-requested-<instance>`, to the backend worker |
-| Notifications, forum or live activity not updated | `submission_created`, `grade_saved`, `thread_status_changed` | `backend-events-for-sls-<instance>`, to the serverless Lambda |
+| Notifications, forum, live activity or unlock announcements not updated | `submission_created`, `grade_saved`, `items_unlocked`, `thread_status_changed` | `backend-events-for-sls-<instance>`, to the serverless Lambda |
 | Exports never finish | `group_results_export_requested`, then `group_results_export_completed` | `sls-group-results-export-requested-<instance>`, then `backend-events-for-sls-<instance>` |
 
 Follow the chain in order and stop at the first step that fails. The queue and the bridge are shared by every instance of the environment. When a single instance is affected, they are probably fine: start at step 3.

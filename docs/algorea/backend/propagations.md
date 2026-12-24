@@ -76,7 +76,7 @@ Those are marked either in SQL queries, or in SQL Triggers:
 - after_update_permissions_generated
 - before_delete_items_items
 
-This process is called at the end of the current or next transaction when it is scheduled.
+This process is called at the end of the current or next transaction when it is scheduled. `saveGrade` updates the graded item and grants its direct unlocks in the request, then schedules this ancestor recomputation asynchronously.
 
 **Important:** If groups are unlocked during this propagation, we must run propagation of permissions again,
 and then propagation of results again.

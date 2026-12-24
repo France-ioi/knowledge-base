@@ -351,7 +351,7 @@ The queue and the bridge are shared by every instance of the environment. Source
 
 | Rule | Events | Target |
 | --- | --- | --- |
-| `backend-events-for-sls-<instance>` | Submission, grade, thread status, export completed | Serverless Lambda |
+| `backend-events-for-sls-<instance>` | Submission, grade, unlock, thread status, export completed | Serverless Lambda |
 | `backend-propagation-requested-<instance>` | Propagation requested | Worker. Two retries within five minutes. |
 | `sls-group-results-export-requested-<instance>` | Export requested | Worker. One retry within one hour. |
 | `backend-delete-temp-users-<instance>` | Every night at 02:30 UTC | Worker, `delete-temp-users` |

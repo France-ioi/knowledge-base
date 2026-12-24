@@ -15,6 +15,22 @@ The unlocking rules are stored in the `item_unlocking_rules` and are made of an 
 
 Unlocking an item consists in giving the user or team the "can_view:content" permission on it. The `origin` of this granted permission is "unlocking" and the `source_group_id` is the user or team.
 
+## When unlocks are granted
+
+When a grading report is saved, the backend updates the graded item's result and immediately grants the unlocks whose unlocking item is that graded item. Those unlocked items are usable as soon as the save-grade response returns. The response lists those direct unlocks.
+
+If the new score also validates a chapter or a skill that itself unlocks other items, those ancestor unlocks are granted later, when [result propagation]({{ site.baseurl }}{% link algorea/items/attempts.md %}) runs. The participant receives that access when propagation grants it.
+
+A later grading report can overwrite the score of the same answer. If the result score falls, already granted unlocks stay. See [Attempts, Results, Propagation]({{ site.baseurl }}{% link algorea/items/attempts.md %}).
+
+## Announcing unlocks
+
+Newly granted unlocks are announced to the participant. For a team, the announcement goes to the team's current members.
+
+The save-grade caller can say that it already shows the direct unlocks. In that case the submitter is skipped for those direct unlocks. Other team members still receive the announcement. Unlocks granted later by propagation are announced when they are granted.
+
+The frontend opens the "Unlocked content" dialog when the unlock comes from the page the participant is on, and shows a notification when the unlock comes from another page.
+
 ## Modifying these rules
 
 In order to modify such an unlocking rule, the user needs `can_grant_view >= content` and `can_edit: all` on the **unlocked** item.

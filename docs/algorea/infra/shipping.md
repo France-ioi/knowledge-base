@@ -199,6 +199,8 @@ Changes that follow an existing pattern, all in `terraform/environments/<environ
 | Add a host name to an instance | Add it to `hosts` of the instance, and to the redirect blocks. The certificate must exist and be listed in `additional_certificate_arns`. |
 | Forward one more backend event type to the serverless app | Add it to `detail_type` of the `backend-events-for-sls-<instance>` rule |
 
+A new type must be on that rule before the backend version that emits it is released. When the frontend consumes a new notification from that event, release the frontend first. Then release the serverless app that handles the type, apply Terraform, then release the backend.
+
 In `main.tf` the instances are keyed by their short name: `fioi`, `tez`, `pbl`, `thy`.
 
 The maintenance rule answers every web request on the host named in `maintenance.host` with a fixed page. It stops nothing else: the backend worker, the nightly job, the event rules and open WebSocket connections keep running.

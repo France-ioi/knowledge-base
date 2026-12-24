@@ -133,7 +133,7 @@ The backend does not call the serverless app, and the serverless app does not ca
 
 | Rule (prod name) | Events | Target |
 |:-----------------|:-------|:-------|
-| `backend-events-for-sls-<instance>` | `submission_created`, `grade_saved`, `thread_status_changed`, `group_results_export_completed` | Serverless Lambda |
+| `backend-events-for-sls-<instance>` | `submission_created`, `grade_saved`, `items_unlocked`, `thread_status_changed`, `group_results_export_completed` | Serverless Lambda |
 | `backend-propagation-requested-<instance>` | `propagation_requested` | Backend worker, which runs `propagation --max-duration=900s`. Two retries within five minutes. |
 | `sls-group-results-export-requested-<instance>` | `group_results_export_requested` | Backend worker. One retry within one hour. |
 | `backend-delete-temp-users-<instance>` (schedule) | Every night at 02:30 UTC | Backend worker, `delete-temp-users` |

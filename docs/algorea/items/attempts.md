@@ -47,6 +47,10 @@ As also explained in the [UI Workflow]({{ site.baseurl }}/items/ui-workflow/), a
 
 Each time one of the propagated information is changed in a result, it is propagated to its parents (i.e., in the result of the ancestor items). An aggregation occurs (typically the max value for each attribute) when there are multiple child attempts for the same item. In practice, it only happens from the root item of an attempt (`attempts.root_item_id`) to its parent (on the schema, on T2 and T3 to C4 and C5)
 
+Saving a grade updates the graded item's result in that request. Direct [unlocks]({{ site.baseurl }}{% link algorea/items/unlocking.md %}) of that item are granted in the same request. The scores and validation of ancestor chapters and skills, and any unlocks those ancestors cause, are recomputed afterwards by result propagation, so they can lag for a short time.
+
+A later grading report for the same answer replaces the stored score. If that lowers the result, the result is recomputed from the remaining answers. Unlocks already granted stay.
+
 The following attributes are propagated, so their values in the result of a chapter is a "summary" of the descendant results. (for attribute description, see [the table structure](https://franceioi-algorea.s3.eu-west-3.amazonaws.com/dbdoc/tables/attempts.html))
 * `latest_activity`: the latest activity across all descendants
 * `tasks_tried`, `tasks_with_help`: the sum of all descendants
